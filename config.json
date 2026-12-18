@@ -1,7 +1,7 @@
 {
   "admin_pin": "1963",
   "players": 6,
-  "moles": 2,
+  "moles": "auto",
   "evidence_rounds": 4,
   "interval_min_s": 540,
   "interval_max_s": 720,

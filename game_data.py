@@ -47,10 +47,23 @@ CHARACTERS = [
                  "My car is parked outside. I don't smoke, I wear reading glasses, "
                  "and Russian is useful in my line of work. At nine I was in the Ballroom.",
     },
+    {
+        "id": "ingrid", "name": "Ingrid Lund", "title": "Swedish cultural attaché",
+        "room": "Library", "smoker": False, "russian": False, "car": True, "glasses": False,
+        "intro": "Officially, I arrange concerts and exhibitions. Unofficially, I arrange introductions. "
+                 "My embassy's car brought me tonight. I don't smoke, my eyes are perfect, and my Russian "
+                 "stops at 'thank you'. At nine o'clock I was in the Library, finding a quiet corner.",
+    },
+    {
+        "id": "marco", "name": "Marco Bellini", "title": "Opera tenor",
+        "room": "Ballroom", "smoker": True, "russian": False, "car": False, "glasses": True,
+        "intro": "I sang Rodolfo at the Staatsoper last night, and tonight I sing for my supper. "
+                 "I came by train from Milan, I wear glasses off stage, and yes, a tenor who smokes. "
+                 "I speak five languages, but not Russian. At nine I was in the Ballroom, naturally.",
+    },
 ]
 CHAR = {c["id"]: c for c in CHARACTERS}
 CHAR_IDS = [c["id"] for c in CHARACTERS]
-PAIRS = [tuple(sorted(p)) for p in combinations(CHAR_IDS, 2)]
 
 MICROFILM_SPOTS = [
     "Inside the grandfather clock in the hall",
@@ -70,126 +83,184 @@ SOURCES = [
 NETWORK_CATEGORIES = {"alpha": ["room", "smoker"], "bravo": ["russian", "car", "glasses"]}
 NETWORK_LABEL = {"alpha": "STATION ALPHA", "bravo": "STATION BRAVO"}
 
-ATTR_TEXT = {
-    "smoker": ["Both moles are smokers.", "Neither mole smokes.", "Exactly one mole smokes.",
-               "At least one mole smokes.", "At least one mole does not smoke."],
-    "russian": ["Both moles speak Russian.", "Neither mole speaks Russian.",
-                "Exactly one mole speaks Russian.", "At least one mole speaks Russian.",
-                "At least one mole does not speak Russian."],
-    "car": ["Both moles arrived by car.", "Both moles arrived by train.",
-            "One mole came by car, the other by train.", "At least one mole arrived by car.",
-            "At least one mole arrived by train."],
-    "glasses": ["Both moles wear glasses.", "Neither mole wears glasses.",
-                "Exactly one mole wears glasses.", "At least one mole wears glasses.",
-                "At least one mole does not wear glasses."],
+MIN_GUESTS, MAX_GUESTS = 4, len(CHARACTERS)
+
+
+def default_moles(n_players):
+    return 1 if n_players <= 5 else 2
+
+
+# Statement wording, keyed by how many moles there are.
+# Each entry: (test on how many moles have the trait, text)
+ATTR = {
+    "smoker": ("smokes", "smoke", "does not smoke", "are smokers"),
+    "russian": ("speaks Russian", "speak Russian", "does not speak Russian", "speak Russian"),
+    "glasses": ("wears glasses", "wear glasses", "does not wear glasses", "wear glasses"),
 }
 
 
-def _build_statements():
-    out = {}
+def _texts(k):
+    """Return {category: [(sid, test(count), text), ...]} for k moles."""
+    out = {"room": [], "smoker": [], "russian": [], "car": [], "glasses": []}
     for r in ROOMS:
-        def cnt(p, r=r):
-            return sum(CHAR[x]["room"] == r for x in p)
-        out[f"room_both_{r}"] = ("room", f"Both moles were in the {r} at nine o'clock.", lambda p, c=cnt: c(p) == 2)
-        out[f"room_none_{r}"] = ("room", f"Neither mole was in the {r} at nine o'clock.", lambda p, c=cnt: c(p) == 0)
-        out[f"room_one_{r}"] = ("room", f"Exactly one mole was in the {r} at nine o'clock.", lambda p, c=cnt: c(p) == 1)
-        out[f"room_some_{r}"] = ("room", f"At least one mole was in the {r} at nine o'clock.", lambda p, c=cnt: c(p) >= 1)
-    for a, texts in ATTR_TEXT.items():
-        def cnt(p, a=a):
-            return sum(bool(CHAR[x][a]) for x in p)
-        tests = [lambda n: n == 2, lambda n: n == 0, lambda n: n == 1, lambda n: n >= 1, lambda n: n <= 1]
-        for i, (t, test) in enumerate(zip(texts, tests)):
-            out[f"{a}_{i}"] = (a, t, lambda p, c=cnt, test=test: test(c(p)))
-    stmts = {}
-    for sid, (cat, text, fn) in out.items():
-        elim = sum(not fn(p) for p in PAIRS)
-        if 0 < elim < len(PAIRS):
-            stmts[sid] = {"id": sid, "cat": cat, "text": text, "fn": fn, "elim": elim}
-    return stmts
+        if k == 1:
+            out["room"] += [(f"room_in_{r}", lambda n: n == 1, f"The mole was in the {r} at nine o'clock."),
+                            (f"room_out_{r}", lambda n: n == 0, f"The mole was not in the {r} at nine o'clock.")]
+        else:
+            out["room"] += [(f"room_both_{r}", lambda n: n == 2, f"Both moles were in the {r} at nine o'clock."),
+                            (f"room_none_{r}", lambda n: n == 0, f"Neither mole was in the {r} at nine o'clock."),
+                            (f"room_one_{r}", lambda n: n == 1, f"Exactly one mole was in the {r} at nine o'clock."),
+                            (f"room_some_{r}", lambda n: n >= 1, f"At least one mole was in the {r} at nine o'clock.")]
+    for a, (yes1, yes2, no1, both) in ATTR.items():
+        if k == 1:
+            out[a] += [(f"{a}_y", lambda n: n == 1, f"The mole {yes1}."),
+                       (f"{a}_n", lambda n: n == 0, f"The mole {no1}.")]
+        else:
+            neither = {"smoker": "Neither mole smokes.", "russian": "Neither mole speaks Russian.",
+                       "glasses": "Neither mole wears glasses."}[a]
+            out[a] += [(f"{a}_2", lambda n: n == 2, f"Both moles {both}."),
+                       (f"{a}_0", lambda n: n == 0, neither),
+                       (f"{a}_1", lambda n: n == 1, f"Exactly one mole {yes1}."),
+                       (f"{a}_some", lambda n: n >= 1, f"At least one mole {yes1}."),
+                       (f"{a}_notall", lambda n: n <= 1, f"At least one mole {no1}.")]
+    if k == 1:
+        out["car"] += [("car_y", lambda n: n == 1, "The mole arrived by car."),
+                       ("car_n", lambda n: n == 0, "The mole arrived by train.")]
+    else:
+        out["car"] += [("car_2", lambda n: n == 2, "Both moles arrived by car."),
+                       ("car_0", lambda n: n == 0, "Both moles arrived by train."),
+                       ("car_1", lambda n: n == 1, "One mole came by car, the other by train."),
+                       ("car_some", lambda n: n >= 1, "At least one mole arrived by car."),
+                       ("car_notall", lambda n: n <= 1, "At least one mole arrived by train.")]
+    return out
 
 
-STATEMENTS = _build_statements()
+def _count(group, cat):
+    if cat == "room":
+        raise ValueError
+    return sum(bool(CHAR[x][cat]) for x in group)
 
 
-def _mask(fn):
-    return sum(1 << i for i, p in enumerate(PAIRS) if fn(p))
+class Deck:
+    """All statements for a given set of characters in play and number of moles."""
+
+    def __init__(self, char_ids, k):
+        self.k = k
+        self.cands = [tuple(sorted(g)) for g in combinations(sorted(char_ids), k)]
+        self.n = len(self.cands)
+        self.stmts = {}
+        for cat, items in _texts(k).items():
+            for sid, test, text in items:
+                if cat == "room":
+                    room = sid.rsplit("_", 1)[1]
+                    fn = (lambda g, room=room, test=test: test(sum(CHAR[x]["room"] == room for x in g)))
+                else:
+                    fn = (lambda g, cat=cat, test=test: test(_count(g, cat)))
+                mask = sum(1 << i for i, g in enumerate(self.cands) if fn(g))
+                elim = self.n - bin(mask).count("1")
+                if 0 < elim < self.n:
+                    self.stmts[sid] = {"id": sid, "cat": cat, "text": text, "fn": fn, "mask": mask, "elim": elim}
+        self.all_mask = (1 << self.n) - 1
+
+    def count(self, ids):
+        m = self.all_mask
+        for i in ids:
+            m &= self.stmts[i]["mask"]
+        return bin(m).count("1")
+
+    def candidates(self, ids):
+        m = self.all_mask
+        for i in ids:
+            m &= self.stmts[i]["mask"]
+        return [g for j, g in enumerate(self.cands) if m >> j & 1]
 
 
-for _s in STATEMENTS.values():
-    _s["mask"] = _mask(_s["fn"])
-ALL_MASK = (1 << len(PAIRS)) - 1
+def generate(mole_chars, players, rounds, char_ids, rng=random):
+    """Plan every clue for one game.
 
-
-def count(ids):
-    m = ALL_MASK
-    for i in ids:
-        m &= STATEMENTS[i]["mask"]
-    return bin(m).count("1")
-
-
-def candidates(ids):
-    m = ALL_MASK
-    for i in ids:
-        m &= STATEMENTS[i]["mask"]
-    return [p for k, p in enumerate(PAIRS) if m >> k & 1]
-
-
-def generate(mole_chars, players, rounds, rng=random):
-    """players: list of dicts {token, net, role}. Returns the secret evidence plan.
-
-    Each network bulletin per round = one main clue + one weak 'filler' clue.
-    A mole's forged cable replaces a filler, so the real trail always survives.
+    players: list of {token, net, role}. char_ids: the characters in play.
+    Each network bulletin per round = one main clue + one weak 'filler' clue;
+    a mole's forged cable replaces a filler, so the real trail always survives.
     """
+    k = len(mole_chars)
+    D = Deck(char_ids, k)
+    S = D.stmts
     M = tuple(sorted(mole_chars))
-    true_ids = [s for s, v in STATEMENTS.items() if v["fn"](M)]
-    false_ids = [s for s in STATEMENTS if s not in true_ids]
-    by_net = {n: [s for s in true_ids if STATEMENTS[s]["cat"] in cats] for n, cats in NETWORK_CATEGORIES.items()}
-    weak = {n: [s for s in by_net[n] if STATEMENTS[s]["elim"] <= 3] or by_net[n] for n in by_net}
+    true_ids = [s for s, v in S.items() if v["fn"](M)]
+    false_ids = [s for s in S if s not in true_ids]
+    by_net = {n: [s for s in true_ids if S[s]["cat"] in cats] for n, cats in NETWORK_CATEGORIES.items()}
+
+    def scaled(frac, lo=1):
+        return max(lo, round(D.n * frac))
+    weak_cap = scaled(0.2)
+    caps = {1: scaled(0.27), 2: scaled(0.47), 3: scaled(0.6)}
+    mole_cap = scaled(0.27)
+    targets = {1: scaled(0.4, 2), 2: scaled(0.2, 2), 3: 2}
+    weak = {n: [s for s in by_net[n] if S[s]["elim"] <= weak_cap] or by_net[n] for n in by_net}
     final = rounds + 1
-    caps = {1: 4, 2: 7, 3: 9}
     priv_rounds = [r for r in (1, 2, 3) if r <= rounds]
     loyal = [p for p in players if p["role"] == "loyal"]
+    loyal_nets = {p["net"] for p in loyal}
 
-    for _ in range(200000):
-        main, filler = {}, {}
+    true_i = D.cands.index(M)
+    false_i = [i for i in range(D.n) if i != true_i]
+    remain = [D.n] + [min(D.n, targets.get(r, 2)) for r in range(1, rounds + 1)] + [1]
+    for r in range(1, len(remain)):  # never more suspects left than the round before
+        remain[r] = min(remain[r], remain[r - 1])
+
+    def fits(s, must):
+        return S[s]["mask"] & must == must
+
+    for _ in range(4000):
+        order = false_i[:]
+        rng.shuffle(order)
+        must = [(1 << true_i) | sum(1 << i for i in order[:remain[r] - 1]) for r in range(len(remain))]
+        main, filler, private = {n: {} for n in by_net}, {n: {} for n in by_net}, {}
+        ok = True
         for n, pool in by_net.items():
-            main[n], filler[n] = {}, {}
-            used, used_f = set(), set()
+            used = set()
             for r in range(1, final + 1):
-                cap = caps.get(r, 14)
-                choices = [s for s in pool if STATEMENTS[s]["elim"] <= cap and s not in used] or pool
-                main[n][r] = rng.choice(choices)
+                cands = [s for s in pool if fits(s, must[r])]
+                if not cands:
+                    ok = False
+                    break
+                fresh = [s for s in cands if s not in used] or cands
+                if r == final:  # the last cable should close the case
+                    fresh = [s for s in fresh if S[s]["mask"] & must[r - 1] != must[r - 1]] or fresh
+                main[n][r] = rng.choice(fresh)
                 used.add(main[n][r])
-                fill = [s for s in weak[n] if s != main[n][r] and s not in used_f] or \
-                       [s for s in weak[n] if s != main[n][r]] or weak[n]
-                filler[n][r] = rng.choice(fill)
-                used_f.add(filler[n][r])
-        private = {}
+                wk = [s for s in cands if s != main[n][r] and S[s]["elim"] <= weak_cap] or \
+                     [s for s in cands if s != main[n][r]] or cands
+                filler[n][r] = rng.choice(wk)
+            if not ok:
+                break
+        if not ok:
+            continue
         for p in players:
             private[p["token"]] = {}
             for r in priv_rounds:
-                cap = 4 if p["role"] == "mole" else caps.get(r, 9)
-                private[p["token"]][r] = rng.choice([s for s in true_ids if STATEMENTS[s]["elim"] <= cap])
+                cands = [s for s in true_ids if fits(s, must[r])]
+                if p["role"] == "mole":
+                    cands = [s for s in cands if S[s]["elim"] <= mole_cap] or cands
+                if not cands:
+                    ok = False
+                    break
+                private[p["token"]][r] = rng.choice(cands)
+        if not ok:
+            continue
 
         def info(upto, loyal_only=False, fillers=True):
-            ids = [main[n][r] for n in main for r in range(1, upto + 1)]
+            nets = [n for n in main if (n in loyal_nets or not loyal_only)]
+            ids = [main[n][r] for n in nets for r in range(1, upto + 1)]
             if fillers:
-                ids += [filler[n][r] for n in filler for r in range(1, upto + 1)]
+                ids += [filler[n][r] for n in nets for r in range(1, upto + 1)]
             for p in players:
                 if loyal_only and p["role"] == "mole":
                     continue
                 ids += [s for r, s in private[p["token"]].items() if r <= upto]
             return ids
 
-        if count(info(1)) < 6:
-            continue
-        if rounds >= 2 and count(info(2)) < 3:
-            continue
-        if rounds >= 3 and count(info(3)) < 2:
-            continue
-        if count(info(final, loyal_only=True, fillers=False)) != 1:
-            continue
-        if any(count(list(main[n].values()) + list(filler[n].values())) < 2 for n in main):
+        if D.count(info(final, loyal_only=True, fillers=False)) != 1:
             continue
         break
     else:
@@ -202,24 +273,24 @@ def generate(mole_chars, players, rounds, rng=random):
     film_rounds = [r for r in (2, 4) if r <= rounds] or [1]
     order = [p["token"] for p in loyal]
     rng.shuffle(order)
-    k = 0
+    kk = 0
     for r in film_rounds:
         for tok in order:
-            if k < len(others):
-                film[tok].setdefault(r, []).append(others[k])
-                k += 1
-    while k < len(others):
-        film[order[k % len(order)]].setdefault(film_rounds[-1], []).append(others[k])
-        k += 1
+            if kk < len(others):
+                film[tok].setdefault(r, []).append(others[kk])
+                kk += 1
+    while kk < len(others):
+        film[order[kk % len(order)]].setdefault(film_rounds[-1], []).append(others[kk])
+        kk += 1
 
     forge = {}
     for n, cats in NETWORK_CATEGORIES.items():
-        opts = [s for s in false_ids if STATEMENTS[s]["cat"] in cats and STATEMENTS[s]["elim"] <= 11]
+        opts = [s for s in false_ids if S[s]["cat"] in cats and S[s]["elim"] <= scaled(0.73)]
         rng.shuffle(opts)
         forge[n] = opts[:8]
 
     def clue(s, kind):
-        return {"id": s, "source": rng.choice(SOURCES), "text": STATEMENTS[s]["text"], "kind": kind}
+        return {"id": s, "source": rng.choice(SOURCES), "text": S[s]["text"], "kind": kind}
 
     bulletins = {}
     for n in main:

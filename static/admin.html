@@ -14,6 +14,8 @@
   input { font: inherit; font-size: 16px; padding: 9px; width: 100%; box-sizing: border-box; margin: 4px 0; }
   .muted { color: #a89a7a; font-size: 13px; }
   li { margin: 4px 0; }
+  select { font: inherit; font-size: 16px; padding: 8px; margin: 4px 8px 4px 4px; }
+  .row2 { display: flex; gap: 12px; flex-wrap: wrap; margin: 6px 0; }
 </style>
 </head>
 <body>
@@ -26,6 +28,18 @@
   </div>
   <div id="panel" hidden>
     <div class="card" id="status"></div>
+    <div class="card" id="guestlist">
+      <b>GUEST LIST</b> <span class="muted">(before the game starts)</span>
+      <p class="muted">Set how many guests you expect, or close the list with whoever has joined.</p>
+      <div class="row2">
+        <label>Guests <select id="seats"></select></label>
+        <label>Moles <select id="moles">
+          <option value="auto">Auto</option><option value="1">1</option><option value="2">2</option></select></label>
+      </div>
+      <button id="close">CLOSE GUEST LIST</button>
+      <button id="begin" class="red">CLOSE LIST &amp; BEGIN</button>
+      <p class="muted">Auto = 1 mole for 4–5 guests, 2 moles for 6–8. Use as many envelopes as guests, and mix cards from both stations.</p>
+    </div>
     <div class="card">
       <button data-a="chime_now">CHIME NOW</button>
       <button data-a="pause">PAUSE</button>
@@ -60,9 +74,19 @@ function show(j) {
   $("#panel").hidden = false;
   localStorage.setItem("ng_pin", pin());
   const fmt = s => s == null ? "–" : `${(s/60)|0}:${String(s%60).padStart(2,"0")}`;
+  const lobby = j.phase === "lobby";
   $("#status").innerHTML = `<b>${j.phase.toUpperCase()}</b>${j.paused ? " · PAUSED" : ""}<br>
-    Chime ${j.chime} of ${j.final_chime} · window ${fmt(j.window_left)} · next chime in ${fmt(j.next_chime_in)}<br>
-    Votes in: ${j.votes_in}<ul>${j.players.map(p => `<li>${p.name}${p.released ? " (released)" : ""}</li>`).join("")}</ul>`;
+    ${lobby ? `Seated ${j.players.length} of ${j.seats} · ${j.moles} mole${j.moles === 1 ? "" : "s"} ·
+               ALPHA ${j.per_network.alpha} / BRAVO ${j.per_network.bravo}`
+            : `Chime ${j.chime} of ${j.final_chime} · window ${fmt(j.window_left)} · next chime in ${fmt(j.next_chime_in)}<br>
+               ${j.players.length} guests · ${j.moles} mole${j.moles === 1 ? "" : "s"} · votes in: ${j.votes_in}`}
+    <ul>${j.players.map(p => `<li>${p.name}${p.released ? " (released)" : ""}</li>`).join("")}</ul>`;
+  $("#guestlist").hidden = !lobby;
+  if (lobby && document.activeElement !== $("#seats") && document.activeElement !== $("#moles")) {
+    let o = ""; for (let n = j.min_seats; n <= j.max_seats; n++) o += `<option value="${n}">${n}</option>`;
+    $("#seats").innerHTML = o; $("#seats").value = String(j.seats);
+    $("#moles").value = String(j.moles_setting);
+  }
 }
 $("#go").onclick = async () => show(await call("status"));
 document.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
@@ -71,6 +95,16 @@ document.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () =>
   if (a === "chime_now" && !confirm("Ring the next chime now?")) return;
   show(await call(a, {name: $("#nm").value}));
 });
+$("#seats").onchange = async () => show(await call("set_seats", {seats: +$("#seats").value}));
+$("#moles").onchange = async () => show(await call("set_moles", {moles: $("#moles").value}));
+$("#close").onclick = async () => {
+  if (!confirm("Close the guest list with the guests who have joined so far?")) return;
+  show(await call("close_list"));
+};
+$("#begin").onclick = async () => {
+  if (!confirm("Close the guest list and deal the roles now?")) return;
+  show(await call("begin"));
+};
 $("#pin").value = localStorage.getItem("ng_pin") || "";
 setInterval(async () => { if (!$("#panel").hidden) show(await call("status")); }, 3000);
 </script>

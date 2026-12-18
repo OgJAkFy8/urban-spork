@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {
     "port": 80,
     "players": 6,
-    "moles": 2,
+    "moles": "auto",          # "auto" = 1 mole for 4-5 guests, 2 for 6-8; or 1 or 2
     "evidence_rounds": 4,
     "interval_min_s": 540,       # 9 minutes
     "interval_max_s": 720,       # 12 minutes
@@ -49,8 +49,22 @@ LOCK = threading.RLock()
 S = {}
 
 
-def fresh_state():
+def seats():
+    return int(S.get("seats") or CFG["players"])
+
+
+def mole_count(n):
+    """How many moles for a table of n: the host's setting, or 1 for 4-5 guests and 2 for 6-8."""
+    want = S.get("moles_setting", CFG["moles"])
+    k = G.default_moles(n) if str(want) == "auto" else int(want)
+    return max(1, min(k, 2, (n - 1) // 2))
+
+
+def fresh_state(keep=None):
+    keep = keep or {}
     return {
+        "seats": keep.get("seats", CFG["players"]),
+        "moles_setting": keep.get("moles_setting", CFG["moles"]),
         "game_id": secrets.token_hex(4),
         "phase": "lobby",          # lobby | playing | lastchance | reveal
         "chime": 0,
@@ -134,17 +148,16 @@ def next_interval():
 
 def start_game():
     toks = list(S["order"])
-    for attempt in range(5):
-        chars = G.CHAR_IDS[:]
-        random.shuffle(chars)
-        mole_toks = random.sample(toks, CFG["moles"])
+    for attempt in range(8):
+        chars = random.sample(G.CHAR_IDS, len(toks))
+        mole_toks = random.sample(toks, mole_count(len(toks)))
         for t, c in zip(toks, chars):
             S["players"][t]["char"] = c
             S["players"][t]["role"] = "mole" if t in mole_toks else "loyal"
         plist = [{"token": t, "net": S["players"][t]["net"], "role": S["players"][t]["role"]} for t in toks]
         mole_chars = [S["players"][t]["char"] for t in mole_toks]
         try:
-            S["secret"] = G.generate(mole_chars, plist, CFG["evidence_rounds"])
+            S["secret"] = G.generate(mole_chars, plist, CFG["evidence_rounds"], chars)
             break
         except RuntimeError:
             continue
@@ -194,6 +207,12 @@ def do_chime():
     save()
 
 
+def check_networks():
+    nets = {S["players"][t]["net"] for t in S["order"]}
+    if len(nets) < 2:
+        raise Err("Everyone is on the same network. Hand out cards from both stations, ALPHA and BRAVO.")
+
+
 def resolve_votes():
     tally = {t: 0 for t in S["order"]}
     for picks in S["votes"].values():
@@ -216,11 +235,15 @@ def resolve_votes():
         if innocent:
             S["reason"] = "An innocent guest was arrested. The moles slip away in the confusion."
         else:
-            S["reason"] = "A mole escaped arrest."
+            S["reason"] = "A mole escaped arrest." if len(moles) > 1 else "The mole escaped arrest."
         if escaped and innocent:
-            S["reason"] = "An innocent guest was arrested, and a mole walked free."
+            S["reason"] = "An innocent guest was arrested, and " + ("a mole" if len(moles) > 1 else "the mole") + " walked free."
         finish("moles")
     save()
+
+
+def the_moles():
+    return "The mole was" if len(S["secret"]["moles"]) == 1 else "The moles were"
 
 
 def finish(winner, reason=None):
@@ -247,7 +270,7 @@ def tick():
                 elif S["next_chime_at"] and now >= S["next_chime_at"]:
                     do_chime()
             elif S["phase"] == "lastchance" and now >= S["lastchance_until"]:
-                finish("loyal", "Both moles were arrested, and they failed to find the microfilm.")
+                finish("loyal", f"{the_moles()} arrested, and failed to find the microfilm.")
 
 
 # ---------------------------------------------------------------- views
@@ -275,7 +298,8 @@ def window_open(now):
 def view(token):
     now = time.time()
     me = S["players"].get(token)
-    base = {"game_id": S["game_id"], "phase": S["phase"], "players_needed": CFG["players"],
+    base = {"game_id": S["game_id"], "phase": S["phase"], "players_needed": seats(),
+            "moles_count": len(S["secret"]["moles"]) if S.get("secret") else mole_count(seats()),
             "joined": [S["players"][t]["name"] for t in S["order"]], "paused": S.get("paused", False)}
     if not me:
         base["me"] = None
@@ -403,8 +427,8 @@ def act(action, body, ip):
                 raise Err("That name is taken. Try another, or ask the host to release your seat.")
         if S["phase"] != "lobby":
             raise Err("The game has already started.")
-        if len(S["order"]) >= CFG["players"]:
-            raise Err("The table is full.")
+        if len(S["order"]) >= seats():
+            raise Err("The table is full. Ask the host to add a seat.")
         net = detect_net(ip, body.get("net"))
         if not net:
             raise Err("Your phone isn't on a game network. Scan the Wi-Fi code on your card first.")
@@ -418,8 +442,9 @@ def act(action, body, ip):
     if action == "start":
         if S["phase"] != "lobby":
             raise Err("Already started.")
-        if len(S["order"]) != CFG["players"]:
-            raise Err(f"Waiting for all {CFG['players']} guests to join.")
+        if len(S["order"]) != seats():
+            raise Err(f"Waiting for all {seats()} guests to join.")
+        check_networks()
         start_game()
         return {}
     now = time.time()
@@ -471,8 +496,8 @@ def act(action, body, ip):
         if S["phase"] != "playing" or c != final_chime():
             raise Err("Voting isn't open.")
         picks = [seat_to_token(s) for s in body.get("picks", [])]
-        if len(picks) != CFG["moles"] or len(set(picks)) != len(picks) or None in picks or token in picks:
-            raise Err(f"Choose exactly {CFG['moles']} other guests.")
+        if len(picks) != len(S["secret"]["moles"]) or len(set(picks)) != len(picks) or None in picks or token in picks:
+            raise Err(f"Choose exactly {len(S['secret']['moles'])} other guest(s).")
         S["votes"][token] = picks
         save()
         return {}
@@ -484,9 +509,9 @@ def act(action, body, ip):
             raise Err("Choose a hiding place.")
         S["guess"] = {"by": token, "spot": spot}
         if spot == S["secret"]["microfilm"]:
-            finish("moles", "Both moles were arrested, but they found the microfilm first. They win!")
+            finish("moles", f"{the_moles()} arrested, but found the microfilm first. The moles win!")
         else:
-            finish("loyal", "Both moles were arrested, and their last guess for the microfilm was wrong.")
+            finish("loyal", f"{the_moles()} arrested, and the last guess for the microfilm was wrong.")
         return {}
     raise Err("Unknown action.")
 
@@ -510,7 +535,37 @@ def admin(action, body):
             if S.get(k):
                 S[k] += shift
     elif action == "reset":
-        S = fresh_state()
+        S = fresh_state(S)
+    elif action == "set_seats":
+        if S["phase"] != "lobby":
+            raise Err("The guest list can only change before the game starts.")
+        n = int(body.get("seats", 0))
+        if not G.MIN_GUESTS <= n <= G.MAX_GUESTS:
+            raise Err(f"Choose between {G.MIN_GUESTS} and {G.MAX_GUESTS} guests.")
+        if n < len(S["order"]):
+            raise Err(f"{len(S['order'])} guests have already joined. Remove someone first.")
+        S["seats"] = n
+    elif action == "set_moles":
+        if S["phase"] != "lobby":
+            raise Err("The number of moles can only change before the game starts.")
+        m = str(body.get("moles", "auto"))
+        if m not in ("auto", "1", "2"):
+            raise Err("Choose auto, 1 or 2.")
+        S["moles_setting"] = m if m == "auto" else int(m)
+    elif action == "close_list":
+        if S["phase"] != "lobby":
+            raise Err("The game has already started.")
+        if len(S["order"]) < G.MIN_GUESTS:
+            raise Err(f"At least {G.MIN_GUESTS} guests need to join first.")
+        S["seats"] = len(S["order"])
+    elif action == "begin":
+        if S["phase"] != "lobby":
+            raise Err("The game has already started.")
+        if len(S["order"]) < G.MIN_GUESTS:
+            raise Err(f"At least {G.MIN_GUESTS} guests need to join first.")
+        S["seats"] = len(S["order"])
+        check_networks()
+        start_game()
     elif action == "release":
         name = str(body.get("name", "")).lower()
         for t in S["order"]:
@@ -529,6 +584,10 @@ def admin(action, body):
         "window_left": max(0, int(S["window_until"] - now)) if S["phase"] == "playing" else 0,
         "players": [{"name": S["players"][t]["name"], "released": S["players"][t].get("released", False)}
                     for t in S["order"]],
+        "seats": seats(), "min_seats": G.MIN_GUESTS, "max_seats": G.MAX_GUESTS,
+        "moles_setting": S.get("moles_setting", CFG["moles"]),
+        "moles": len(S["secret"]["moles"]) if S.get("secret") else mole_count(seats()),
+        "per_network": {n: sum(1 for t in S["order"] if S["players"][t]["net"] == n) for n in ("alpha", "bravo")},
         "votes_in": len(S["votes"]),
     }
 

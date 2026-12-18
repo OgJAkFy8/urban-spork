@@ -1,6 +1,6 @@
 # The Nightingale Affair: setup guide
 
-A seated spy dinner for six. Two of the guests are moles. The house deals the roles, sends the evidence, rings the chimes, and counts the votes, so the host plays like everyone else.
+A seated spy dinner for 4 to 8 guests. One or two of them are moles. The house deals the roles, sends the evidence, rings the chimes, and counts the votes, so the host plays like everyone else.
 
 ## What you need
 
@@ -8,7 +8,7 @@ A seated spy dinner for six. Two of the guests are moles. The house deals the ro
 - **GL.iNet travel router**: broadcasts `STATION_BRAVO`.
 - **A short Ethernet cable** from the router's **WAN** port to the Pi 4.
 - **A small powered speaker** plugged into the Pi 4's headphone jack.
-- `cards/Nightingale_cards.pdf`, printed, cut out, and sealed in six identical envelopes.
+- `cards/Nightingale_cards.pdf`, printed and cut out. There are eight cards, alternating ALPHA and BRAVO; seal one per guest in identical envelopes.
 
 ```
  phones ))) STATION_ALPHA ))) [ Raspberry Pi 4 ] ==cable== [ GL.iNet router ] ((( STATION_BRAVO ((( phones
@@ -111,15 +111,23 @@ Before the real game, open `http://10.10.1.1/admin` (PIN `1963`) and press **Res
 ## On the night
 
 1. Before guests sit down, power on the Pi and the router.
-2. Shuffle the envelopes and put one at each place.
+2. Take one card per guest, using a mix of ALPHA and BRAVO (for an odd number, one station gets the extra card). Seal them in envelopes, shuffle, and put one at each place.
 3. Everyone turns on Airplane Mode, turns Wi-Fi back on, scans code 1, then code 2, and signs in with their first name.
-4. When all six have signed in, anyone presses **Begin the evening**. The first chime rings, and everyone reads their character introduction aloud.
+4. When everyone has signed in, anyone presses **Begin the evening**. (The table fills at the number of guests set on the host page; see below.) The first chime rings, and everyone reads their character introduction aloud.
 5. After that, a chime rings at a random point every 9 to 12 minutes. When it does, everyone picks up their phone, reads, and puts it face down when the channel closes.
 
 **Phone chimes:** once guests are signed in, a yellow bar at the top of their page says *Tap here to turn on your chime*. One tap and the phone plays the chime (and vibrates, on Android) at every transmission, so the speaker on the Pi becomes optional. For this to work:
 - The game page has to stay open. The page tries to keep the screen awake, so phones can lie face down with the screen on.
 - Phones should be off silent mode, with the volume up.
 - If a guest reloads the page, they need to tap the yellow bar again.
+
+**Guest list:** on the host page, before the game starts, you can:
+- **Set the number of guests** (4 to 8) ahead of time. The Begin button unlocks once that many have signed in.
+- **Close the guest list** with whoever has joined so far, if someone doesn't show up.
+- **Close list & begin** to do both in one step.
+- **Choose the number of moles:** *Auto* gives 1 mole for 4–5 guests and 2 for 6–8, or pick 1 or 2 yourself.
+
+The game won't start if everyone is on the same station, because each station hears different evidence.
 
 **Host controls:** `http://10.10.1.1/admin` (PIN `1963`; you can change it in `config.json`). From there you can pause, ring the next chime early, rescue a guest whose phone lost the page, or reset. The page never shows roles or evidence, so the host can still play.
 
@@ -131,10 +139,10 @@ Before the real game, open `http://10.10.1.1/admin` (PIN `1963`) and press **Res
 | 2–5 | Transmissions 1–4. Network bulletin, plus private clues and microfilm leads. |
 | 3+ | Polygraph unlocked (everyone, once). |
 | 4–5 | Moles can send one forged cable each. |
-| 6 | Final cable plus the accusation. Everyone votes for two guests. |
+| 6 | Final cable plus the accusation. Everyone votes for as many guests as there are moles. |
 
 - **ALPHA** hears where people were at 9 p.m. and who smokes. **BRAVO** hears about Russian, travel, and glasses. Neither network can solve it alone.
-- **Loyal agents win** if exactly the two moles are arrested, unless the moles then guess where the microfilm is hidden.
+- **Loyal agents win** if exactly the moles are arrested, unless the moles then guess where the microfilm is hidden.
 - **Moles win** if either of them escapes, if an innocent guest is arrested, or if they find the microfilm after arrest.
 
 ## Adjusting things
@@ -145,13 +153,22 @@ Edit `/opt/nightingale/config.json` on the Pi, then run `sudo nightingale restar
 - `lock_between_windows`: set to `false` to let phones show evidence at any time
 - `admin_pin`: the host page PIN
 
+## Changing network names or passwords
+
+Edit `setup/settings.sh` in this repository (the Pi installs from GitHub, so commit the change there), then regenerate the cards so their QR codes match:
+```
+pip install qrcode
+python3 tools/make_cards.py
+```
+Open `cards/cards.html` in a browser and print it. On the Pi, run `sudo nightingale update --reset-network` so the Pi's network uses the new settings, and update the router's Wi-Fi to match.
+
 ## Trying it on a computer first
 
 You don't need the Pi to try the game. On any computer with Python 3:
 ```
 python3 server.py --test
 ```
-Then open six browser tabs: `http://localhost:8080/?p=1`, `?p=2` … `?p=6`. In test mode, you pick ALPHA or BRAVO on the sign-in screen, and the clock runs 20 times faster (about 30 seconds between chimes).
+Then open one browser tab per test guest: `http://localhost:8080/?p=1`, `?p=2`, and so on. Set the guest count on `http://localhost:8080/admin` (PIN `1963`). In test mode, you pick ALPHA or BRAVO on the sign-in screen, and the clock runs 20 times faster (about 30 seconds between chimes).
 
 ## Troubleshooting
 

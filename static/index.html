@@ -97,6 +97,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const qs = new URLSearchParams(location.search);
 const TK = "nightingale_token" + (qs.get("p") || "");   // ?p=2 lets one computer hold several test seats
@@ -209,7 +210,7 @@ function render() {
   if (S.phase === "lastchance") return renderLast(app);
 
   const tabs = [["dossier","DOSSIER"],["evidence","EVIDENCE"],["notebook","NOTEBOOK"],["powers","POWERS"]];
-  if (S.me.role === "mole") tabs.push(["moleline","MOLE LINE"]);
+  if (S.me.role === "mole" && S.me.partners && S.me.partners.length) tabs.push(["moleline","MOLE LINE"]);
   if (S.vote_open) tabs.unshift(["vote","ACCUSE"]);
   if (!tabs.find(t => t[0] === tab)) tab = tabs[0][0];
   nav.hidden = false;
@@ -261,7 +262,7 @@ function renderLobby(app) {
       <h2>THE TABLE</h2>
       <h3>${S.joined.length} of ${S.players_needed} guests seated</h3>
       <ul>${S.joined.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
-      <p class="muted">When everyone is seated, anyone can start. Roles are dealt at random by the house, not the host.</p>
+      <p class="muted">Tonight: ${NUM[S.players_needed]} guests, ${moles()}. When everyone is seated, anyone can start. Roles are dealt at random by the house, not the host.</p>
       <button class="go red" id="startb" ${full ? "" : "disabled"}>BEGIN THE EVENING</button>
       <div class="err" id="err"></div>
     </div>
@@ -284,16 +285,21 @@ function renderLocked(app) {
   </div>`;
 }
 
+const NUM = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+const K = () => (S && S.moles_count) || 2;                 // how many moles
+const NG = () => (S && (S.guests ? S.guests.length : S.players_needed)) || 6;
+const moles = () => K() === 1 ? "one mole" : `${NUM[K()]} moles`;
+
 function rulesCard() {
   return `<div class="card"><details><summary>HOW TO PLAY</summary>
-    <p><b>The story.</b> Someone photographed the Ambassador's codebook, and the scientist NIGHTINGALE has vanished. Two of the six guests are moles.</p>
-    <p><b>Loyal agents</b> work out who the two moles are, using the evidence that arrives on their phones. <b>Moles</b> know the truth and must lie their way through dinner.</p>
+    <p><b>The story.</b> Someone photographed the Ambassador's codebook, and the scientist NIGHTINGALE has vanished. ${cap(moles())} ${K() === 1 ? "is" : "are"} hidden among the ${NUM[NG()]} guests.</p>
+    <p><b>Loyal agents</b> work out who the ${K() === 1 ? "mole is" : moles() + " are"}, using the evidence that arrives on their phones. <b>Moles</b> know the truth and must lie their way through dinner.</p>
     <p><b>Chimes.</b> Every 9 to 12 minutes, a chime opens the channel for a couple of minutes. Everyone picks up their phone together, then puts it face down.</p>
     <p><b>Two networks.</b> STATION ALPHA hears where people were and who smokes. STATION BRAVO hears about languages, travel and glasses. Everyone on a network sees the same bulletin, so only your own network can confirm your story.</p>
     <p><b>Private evidence.</b> You also get clues that only you see. Share them, hide them, or lie about them.</p>
     <p><b>Polygraph</b> (everyone, once, from the 2nd transmission): see one private clue another guest really received.</p>
-    <p><b>Forged cable</b> (moles, once each, 3rd or 4th transmission): slip a false clue into a network's next bulletin.</p>
-    <p><b>The accusation.</b> At the final chime everyone votes for two guests. Loyal agents win if exactly the two moles are arrested. But arrested moles get one last guess at where the microfilm is hidden, and if they're right, they win anyway. So loyal agents, careful who hears the microfilm clues.</p>
+    <p><b>Forged cable</b> (${K() === 1 ? "the mole, once" : "moles, once each"}, 3rd or 4th transmission): slip a false clue into a network's next bulletin.</p>
+    <p><b>The accusation.</b> At the final chime everyone votes for ${K() === 1 ? "one guest" : NUM[K()] + " guests"}. Loyal agents win if exactly the ${K() === 1 ? "mole is" : moles() + " are"} arrested. But ${K() === 1 ? "an arrested mole gets" : "arrested moles get"} one last guess at where the microfilm is hidden, and if right, the mole side wins anyway. So loyal agents, careful who hears the microfilm clues.</p>
     <p><b>Rules.</b> Lie freely, never show your screen, no grabbing phones, and the chime is law.</p>
   </details></div>`;
 }
@@ -302,12 +308,14 @@ function renderDossier(app) {
   const m = S.me;
   let roleHTML;
   if (m.role === "mole") {
+    const solo = !m.partners || !m.partners.length;
     roleHTML = `<div class="stamp mole">MOLE</div>
-      <p class="serif">You work for the other side. Your accomplice is <b>${m.partners.map(p => `${esc(p.name)} (${esc(p.player)})`).join(", ")}</b>.</p>
-      <p class="serif">Survive the accusation. Lie about your evidence, frame an innocent guest, and use the Mole Line to coordinate. If you're both caught, you get one guess at where the microfilm is hidden, so listen carefully when loyal agents talk.</p>`;
+      <p class="serif">You work for the other side. ${solo ? "You are working <b>alone</b> tonight." :
+        `Your accomplice is <b>${m.partners.map(p => `${esc(p.name)} (${esc(p.player)})`).join(", ")}</b>.`}</p>
+      <p class="serif">Survive the accusation. Lie about your evidence and frame an innocent guest${solo ? "" : ", and use the Mole Line to coordinate"}. If you're caught, you get one guess at where the microfilm is hidden, so listen carefully when loyal agents talk.</p>`;
   } else {
     roleHTML = `<div class="stamp loyal">LOYAL</div>
-      <p class="serif">You serve the Crown. Two guests at this table are moles. Find them both before dessert, and keep the microfilm clues away from anyone you don't trust.</p>`;
+      <p class="serif">You serve the Crown. ${K() === 1 ? "One guest at this table is a mole. Find them" : cap(NUM[K()]) + " guests at this table are moles. Find them all"} before dessert, and keep the microfilm clues away from anyone you don't trust.</p>`;
   }
   app.innerHTML = `
     <div class="card">
@@ -448,8 +456,8 @@ function renderMoleLine(app) {
 function renderVote(app) {
   const mine = S.my_vote || [];
   app.innerHTML = `<div class="card"><h2>THE ACCUSATION</h2>
-    <h3>Name the two moles.</h3>
-    <p class="serif">Choose exactly two guests. Votes are secret until the case is closed. You can change your vote until everyone has voted or time runs out.</p>
+    <h3>${K() === 1 ? "Name the mole." : "Name the " + moles() + "."}</h3>
+    <p class="serif">Choose exactly ${K() === 1 ? "one guest" : NUM[K()] + " guests"}. Votes are secret until the case is closed. You can change your vote until everyone has voted or time runs out.</p>
     ${S.guests.filter(g => g.seat !== S.me.seat).map(g => `
       <label class="pick"><input type="checkbox" value="${g.seat}" ${mine.includes(g.seat) ? "checked" : ""}>
       <span class="nm">${esc(g.name)} <span class="muted">(${esc(g.player)})</span></span></label>`).join("")}
@@ -458,7 +466,7 @@ function renderVote(app) {
     <div class="err" id="err"></div></div>`;
   $("#vote-b").onclick = async () => {
     const picks = [...app.querySelectorAll(".pick input:checked")].map(i => i.value);
-    if (picks.length !== 2) { $("#err").textContent = "Choose exactly two guests."; return; }
+    if (picks.length !== K()) { $("#err").textContent = `Choose exactly ${K() === 1 ? "one guest" : NUM[K()] + " guests"}.`; return; }
     try { await api("vote", {picks}); lastJSON = ""; poll(); } catch (e) { $("#err").textContent = e.message; }
   };
 }
@@ -468,7 +476,7 @@ function renderLast(app) {
   if (S.me.role === "mole") {
     app.innerHTML = `<div class="card"><h2>YOU'VE BEEN ARRESTED</h2>
       <h3>One last chance.</h3>
-      <p class="serif">The guards have you both. If you can name where Nightingale hid the microfilm, you win anyway. Either of you may guess, and only the first guess counts.</p>
+      <p class="serif">${K() === 1 ? "The guards have you." : "The guards have you both."} If you can name where Nightingale hid the microfilm, you win anyway.${K() === 1 ? "" : " Either of you may guess, and only the first guess counts."}</p>
       ${S.microfilm_spots.map((s, i) => `<label class="pick"><input type="radio" name="spot" value="${i}"><span class="nm">${esc(s)}</span></label>`).join("")}
       <button class="go red" id="guess-b">THIS IS WHERE IT IS</button><div class="err" id="err"></div></div>`;
     $("#guess-b").onclick = async () => {
@@ -479,8 +487,8 @@ function renderLast(app) {
     };
   } else {
     app.innerHTML = `<div class="card"><h2>ARRESTS MADE</h2>
-      <h3>${arrested} are in custody.</h3>
-      <p class="serif">If they're the moles, they now get one desperate guess at where the microfilm is hidden. Nobody say a word&hellip;</p></div>`;
+      <h3>${arrested} ${S.arrested.length === 1 ? "is" : "are"} in custody.</h3>
+      <p class="serif">If ${S.arrested.length === 1 ? "that's the mole" : "they're the moles"}, they now get one desperate guess at where the microfilm is hidden. Nobody say a word&hellip;</p></div>`;
   }
 }
 
