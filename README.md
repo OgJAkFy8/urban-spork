@@ -116,6 +116,11 @@ Before the real game, open `http://10.10.1.1/admin` (PIN `1963`) and press **Res
 4. When all six have signed in, anyone presses **Begin the evening**. The first chime rings, and everyone reads their character introduction aloud.
 5. After that, a chime rings at a random point every 9 to 12 minutes. When it does, everyone picks up their phone, reads, and puts it face down when the channel closes.
 
+**Phone chimes:** once guests are signed in, a yellow bar at the top of their page says *Tap here to turn on your chime*. One tap and the phone plays the chime (and vibrates, on Android) at every transmission, so the speaker on the Pi becomes optional. For this to work:
+- The game page has to stay open. The page tries to keep the screen awake, so phones can lie face down with the screen on.
+- Phones should be off silent mode, with the volume up.
+- If a guest reloads the page, they need to tap the yellow bar again.
+
 **Host controls:** `http://10.10.1.1/admin` (PIN `1963`; you can change it in `config.json`). From there you can pause, ring the next chime early, rescue a guest whose phone lost the page, or reset. The page never shows roles or evidence, so the host can still play.
 
 ## Game summary
@@ -152,5 +157,6 @@ Then open six browser tabs: `http://localhost:8080/?p=1`, `?p=2` … `?p=6`. In 
 
 - **A phone keeps leaving the network:** that phone isn't in Airplane Mode, or it switched back to your home Wi-Fi. Turn on Airplane Mode, turn Wi-Fi on, and tell it to stay connected without internet.
 - **A guest's page reset:** on the admin page, release their seat, then they sign in with the exact same name.
-- **No chime:** check that the speaker is on and plugged into the Pi's headphone jack, not HDMI. Try `sudo nightingale chime`.
+- **A phone doesn't chime:** the guest needs to tap the yellow bar (again after any reload), keep the game page open and on screen, and take the phone off silent.
+- **No chime from the Pi:** check that the speaker is on and plugged into the Pi's headphone jack, not HDMI. Try `sudo nightingale chime`.
 - **The Pi restarts mid-game:** the game saves its state constantly, so after it boots everyone's page picks up where it left off.

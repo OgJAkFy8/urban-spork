@@ -75,6 +75,10 @@
   .row { display: flex; gap: 8px; }
   .muted { color: var(--dim); font-size: 13px; }
   details summary { cursor: pointer; letter-spacing: .12em; font-size: 13px; color: var(--dim); }
+  #arm { display: block; width: 100%; border: 0; background: var(--amber); color: var(--ink); font: inherit;
+         font-size: 15px; letter-spacing: .06em; padding: 12px 14px; text-align: center; }
+  #arm[hidden] { display: none; }
+  #ka { position: fixed; left: 0; bottom: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
   .flash { animation: flash 1.2s ease-out 2; }
   @keyframes flash { 0% { background: var(--amber); } 100% { background: var(--bg); } }
   .big-result { font-family: Georgia, serif; font-size: 26px; margin: 4px 0 8px; }
@@ -86,7 +90,9 @@
   <div class="brand">THE NIGHTINGALE AFFAIR &middot; VIENNA 1963</div>
   <div class="status"><b id="st-label">CONNECTING&hellip;</b><span class="t" id="st-time"></span></div>
 </header>
+<button id="arm" hidden>&#128276; TAP HERE TO TURN ON YOUR CHIME</button>
 <nav id="nav" hidden></nav>
+<video id="ka" src="/keepawake.mp4" playsinline muted loop preload="auto"></video>
 <main id="app"></main>
 
 <script>
@@ -123,11 +129,49 @@ async function poll() {
   }
 }
 
+// ---- phone chimes: browsers only allow sound after a tap, so each guest "arms" their phone once.
+let armed = false, lastPhase = null;
+const SND = { chime: new Audio("/sounds/chime.wav"), final: new Audio("/sounds/final.wav") };
+Object.values(SND).forEach(a => { a.preload = "auto"; });
+async function arm() {
+  for (const a of Object.values(SND)) {          // unlock each sound inside the tap
+    try { a.muted = true; await a.play(); a.pause(); a.currentTime = 0; a.muted = false; } catch (e) {}
+  }
+  keepAwake();
+  armed = true;
+  $("#arm").hidden = true;
+  ring("chime");                                  // so they hear what to listen for
+  if (S) render();
+}
+function keepAwake() {
+  const v = $("#ka");
+  try { v.play().catch(() => {}); } catch (e) {}
+  try { if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
+}
+function ring(kind) {
+  try { navigator.vibrate && navigator.vibrate(kind === "final" ? [400, 150, 400, 150, 600] : [250, 120, 250]); } catch (e) {}
+  if (!armed) return;
+  const a = SND[kind] || SND.chime;
+  try { a.currentTime = 0; a.play().catch(() => {}); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && armed) keepAwake(); });
+
+function chimeCheck() {
+  let kind = null;
+  if (S.phase === "playing" && lastPhase === "lobby") kind = "chime";
+  else if (S.phase === "playing" && lastChime !== -1 && S.chime > lastChime) kind = S.chime === S.final_chime ? "final" : "chime";
+  else if (lastPhase === "playing" && (S.phase === "lastchance" || S.phase === "reveal")) kind = "final";
+  else if (lastPhase === "lastchance" && S.phase === "reveal") kind = "final";
+  if (kind) ring(kind);
+  lastPhase = S.phase;
+  $("#arm").hidden = armed || !S.me || S.phase === "reveal";
+}
+
 function onChange() {
+  chimeCheck();
   // A new transmission: buzz and jump to the right tab.
   if (S.phase === "playing" && S.window_open && (S.chime !== lastChime || lastWindow === false)) {
     if (lastChime !== -1 || lastWindow === false) {
-      try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
       $("#hdr").classList.remove("flash"); void $("#hdr").offsetWidth; $("#hdr").classList.add("flash");
     }
     if (S.chime !== lastChime) {
@@ -233,6 +277,8 @@ function renderLocked(app) {
     <div class="brand">${esc(S.me.net_label)}</div>
     <div class="big">CHANNEL CLOSED</div>
     <p>Phones face down.<br>The channel reopens at the next chime.</p>
+    ${armed ? `<p style="color:#7fc98a">&#128276; Your phone will chime. Leave this page open.</p>`
+            : `<p style="color:var(--amber)">Tap the yellow bar above so your phone chimes too.</p>`}
     <p style="margin-top:30px">You are <b style="color:var(--paper)">${esc(S.me.char_name)}</b></p>
     <p class="muted" style="color:#7d7262">Transmission ${Math.max(0, S.chime - 1)} of ${S.final_chime - 2} received</p>
   </div>`;
@@ -459,6 +505,7 @@ function renderReveal(app) {
 
 setInterval(() => { if (S && S.window_left > 0 && S.window_open) { S.window_left--; tickHeader(); }
                     if (S && S.lastchance_left > 0) { S.lastchance_left--; tickHeader(); } }, 1000);
+$("#arm").onclick = arm;
 setInterval(poll, 1500);
 poll();
 </script>

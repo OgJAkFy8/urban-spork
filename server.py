@@ -547,6 +547,27 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def ranged(self, path, ctype):
+        """Serve a file with byte-range support (iPhones need it to play video)."""
+        with open(path, "rb") as f:
+            data = f.read()
+        rng = self.headers.get("Range", "")
+        if rng.startswith("bytes="):
+            a, _, b = rng[6:].partition("-")
+            start = int(a) if a else max(0, len(data) - int(b or 0))
+            end = min(int(b), len(data) - 1) if (a and b) else len(data) - 1
+            chunk = data[start:end + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        else:
+            chunk = data
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(len(chunk)))
+        self.end_headers()
+        self.wfile.write(chunk)
+
     def static(self, name, ctype):
         p = os.path.join(HERE, "static", name)
         with open(p, "rb") as f:
@@ -558,6 +579,11 @@ class H(BaseHTTPRequestHandler):
             return self.static("index.html", "text/html; charset=utf-8")
         if u.path == "/admin":
             return self.static("admin.html", "text/html; charset=utf-8")
+        if u.path == "/keepawake.mp4":
+            return self.ranged(os.path.join(HERE, "static", "keepawake.mp4"), "video/mp4")
+        if u.path in ("/sounds/chime.wav", "/sounds/final.wav"):
+            with open(os.path.join(HERE, u.path.lstrip("/")), "rb") as f:
+                return self.send(200, f.read(), "audio/wav")
         if u.path == "/api/state":
             tok = parse_qs(u.query).get("token", [""])[0]
             with LOCK:
