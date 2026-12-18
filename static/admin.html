@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightingale: Host Controls</title>
+<style>
+  body { font-family: "Courier New", monospace; background: #14110e; color: #efe6d2; margin: 0; padding: 16px; }
+  .box { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 14px; letter-spacing: .25em; color: #d9a441; }
+  .card { background: #241f19; border-radius: 4px; padding: 14px; margin-bottom: 12px; }
+  button { font: inherit; padding: 11px 12px; margin: 4px 4px 4px 0; border: 0; border-radius: 3px; background: #efe6d2; color: #14110e; }
+  button.red { background: #a3241b; color: #fff; }
+  input { font: inherit; font-size: 16px; padding: 9px; width: 100%; box-sizing: border-box; margin: 4px 0; }
+  .muted { color: #a89a7a; font-size: 13px; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>HOST CONTROLS</h1>
+  <p class="muted">This page never shows roles, networks or evidence, so the host can still play.</p>
+  <div class="card">
+    <input id="pin" type="password" placeholder="Admin PIN" inputmode="numeric">
+    <button id="go">CONNECT</button>
+  </div>
+  <div id="panel" hidden>
+    <div class="card" id="status"></div>
+    <div class="card">
+      <button data-a="chime_now">CHIME NOW</button>
+      <button data-a="pause">PAUSE</button>
+      <button data-a="resume">RESUME</button>
+      <button data-a="end_vote">CLOSE VOTING</button>
+      <p class="muted">Pause stops every clock (for a toast or a spilled glass). Chime Now skips ahead to the next transmission.</p>
+    </div>
+    <div class="card">
+      <p class="muted">Guest lost their page or changed phones? Release their seat, then they sign in again with the exact same name. Remove only works before the game starts.</p>
+      <input id="nm" placeholder="Guest's name">
+      <button data-a="release">RELEASE SEAT</button>
+      <button data-a="remove">REMOVE FROM LOBBY</button>
+    </div>
+    <div class="card">
+      <button class="red" data-a="reset">RESET GAME</button>
+      <p class="muted">Wipes everything and returns to the lobby. Everyone must sign in again.</p>
+    </div>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const pin = () => $("#pin").value;
+async function call(a, extra) {
+  const r = await fetch("/api/admin/" + a, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(Object.assign({pin: pin()}, extra || {}))});
+  const j = await r.json();
+  if (!r.ok) { alert(j.error); return null; }
+  return j;
+}
+function show(j) {
+  if (!j) return;
+  $("#panel").hidden = false;
+  localStorage.setItem("ng_pin", pin());
+  const fmt = s => s == null ? "–" : `${(s/60)|0}:${String(s%60).padStart(2,"0")}`;
+  $("#status").innerHTML = `<b>${j.phase.toUpperCase()}</b>${j.paused ? " · PAUSED" : ""}<br>
+    Chime ${j.chime} of ${j.final_chime} · window ${fmt(j.window_left)} · next chime in ${fmt(j.next_chime_in)}<br>
+    Votes in: ${j.votes_in}<ul>${j.players.map(p => `<li>${p.name}${p.released ? " (released)" : ""}</li>`).join("")}</ul>`;
+}
+$("#go").onclick = async () => show(await call("status"));
+document.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
+  const a = b.dataset.a;
+  if (a === "reset" && !confirm("Reset the whole game?")) return;
+  if (a === "chime_now" && !confirm("Ring the next chime now?")) return;
+  show(await call(a, {name: $("#nm").value}));
+});
+$("#pin").value = localStorage.getItem("ng_pin") || "";
+setInterval(async () => { if (!$("#panel").hidden) show(await call("status")); }, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "admin_pin": "1963",
+  "players": 6,
+  "moles": 2,
+  "evidence_rounds": 4,
+  "interval_min_s": 540,
+  "interval_max_s": 720,
+  "window_start_s": 180,
+  "window_round_s": 150,
+  "window_final_s": 300,
+  "last_chance_s": 90,
+  "lock_between_windows": true
+}

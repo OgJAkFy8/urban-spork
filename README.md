@@ -1,0 +1,132 @@
+# The Nightingale Affair: setup guide
+
+A seated spy dinner for six. Two of the guests are moles. The house deals the roles, sends the evidence, rings the chimes, and counts the votes, so the host plays like everyone else.
+
+## What you need
+
+- **Raspberry Pi 4**: runs the game, broadcasts `STATION_ALPHA`, and plays the chimes.
+- **GL.iNet travel router**: broadcasts `STATION_BRAVO`.
+- **A short Ethernet cable** from the router's **WAN** port to the Pi 4.
+- **A small powered speaker** plugged into the Pi 4's headphone jack.
+- `cards/Nightingale_cards.pdf`, printed, cut out, and sealed in six identical envelopes.
+
+```
+ phones ))) STATION_ALPHA ))) [ Raspberry Pi 4 ] ==cable== [ GL.iNet router ] ((( STATION_BRAVO ((( phones
+                                   |  speaker
+```
+
+## Step 1: Put Raspberry Pi OS on the Pi 4
+
+Use **Raspberry Pi OS Lite (64-bit)**. It's the version without a desktop, which is all the game needs.
+
+1. On your computer, install **Raspberry Pi Imager** from raspberrypi.com/software and insert the Pi's microSD card.
+2. Choose **Raspberry Pi 4** → **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite (64-bit)** → your SD card.
+3. When Imager offers to customize settings, fill them in:
+   - a username and password
+   - your **home Wi-Fi** name and password, so the Pi can download things during setup
+   - your Wi-Fi country
+   - **turn on SSH**, so you can control the Pi from your computer
+4. Write the card, put it in the Pi 4, and power it on. After a couple of minutes, connect from your computer with `ssh <username>@<pi-name>.local`.
+
+Any Raspberry Pi OS from Bookworm onward works, because the setup relies on NetworkManager, which these versions use.
+
+## Step 2: Install the game on the Pi 4
+
+Copy this whole `nightingale` folder to the Pi, for example with `scp -r nightingale <username>@<pi-name>.local:` from your computer. Then on the Pi:
+
+```
+cd nightingale
+sudo ./setup/install.sh
+```
+
+This installs the game, starts it automatically on every boot, and prepares the party network. It doesn't change your normal Wi-Fi yet.
+
+## Step 3: Set up the GL.iNet router
+
+Join the router's own Wi-Fi (the name and password are on its label), then open `http://192.168.8.1` and set an admin password.
+
+1. **Wireless → 2.4 GHz Wi-Fi:**
+   - Network name (SSID): `STATION_BRAVO`
+   - Password: `sacher-signal-862`
+   - Security: **WPA2-PSK**
+   - Channel: **11**
+   - Turn **off** the guest Wi-Fi, and any 5 GHz Wi-Fi if your model has it.
+2. **Internet → Ethernet / Cable → Static IP:**
+   - IP address: `10.10.0.3`
+   - Netmask: `255.255.255.0`
+   - Gateway: `10.10.0.2`
+   - DNS: `10.10.0.2`
+3. Save. The router will say it has no internet. That's expected.
+
+These values must match the cards. If you ever change them, change `setup/settings.sh` too and regenerate the cards.
+
+## Step 4: Switch the Pi into party mode
+
+On the Pi:
+```
+sudo ./setup/party.sh on
+```
+Your SSH session will freeze, because the Pi just stopped using your home Wi-Fi. That's expected. From now on, the Pi goes straight into party mode every time it boots.
+
+To get back in afterwards, join `STATION_ALPHA` from your computer and run `ssh <username>@10.10.1.1`.
+
+To return the Pi to normal: `sudo ./setup/party.sh off`.
+
+## Step 5: Rehearse (10 minutes, do it before the night)
+
+1. Connect the Ethernet cable from the router's **WAN** port to the Pi 4, and plug the speaker into the Pi.
+2. Power on both and wait about a minute.
+3. Scan an **ALPHA** card with your phone. The sign-in page should say *tuned to STATION ALPHA*.
+4. Scan a **BRAVO** card. It should say *tuned to STATION BRAVO*.
+5. Test the speaker: from a laptop on STATION_ALPHA, `ssh` in and run `sudo ./setup/party.sh chime`.
+
+If BRAVO says your phone isn't on a game network, check that the cable is in the router's WAN port, not its LAN port, and that the router's static IP is exactly `10.10.0.3`.
+
+Before the real game, open `http://10.10.1.1/admin` (PIN `1963`) and press **Reset game** to clear your rehearsal.
+
+## On the night
+
+1. Before guests sit down, power on the Pi and the router.
+2. Shuffle the envelopes and put one at each place.
+3. Everyone turns on Airplane Mode, turns Wi-Fi back on, scans code 1, then code 2, and signs in with their first name.
+4. When all six have signed in, anyone presses **Begin the evening**. The first chime rings, and everyone reads their character introduction aloud.
+5. After that, a chime rings at a random point every 9 to 12 minutes. When it does, everyone picks up their phone, reads, and puts it face down when the channel closes.
+
+**Host controls:** `http://10.10.1.1/admin` (PIN `1963`; you can change it in `config.json`). From there you can pause, ring the next chime early, rescue a guest whose phone lost the page, or reset. The page never shows roles or evidence, so the host can still play.
+
+## Game summary
+
+| Chime | What happens |
+|---|---|
+| 1 | Briefing: character and secret role. Everyone reads their intro aloud. |
+| 2–5 | Transmissions 1–4. Network bulletin, plus private clues and microfilm leads. |
+| 3+ | Polygraph unlocked (everyone, once). |
+| 4–5 | Moles can send one forged cable each. |
+| 6 | Final cable plus the accusation. Everyone votes for two guests. |
+
+- **ALPHA** hears where people were at 9 p.m. and who smokes. **BRAVO** hears about Russian, travel, and glasses. Neither network can solve it alone.
+- **Loyal agents win** if exactly the two moles are arrested, unless the moles then guess where the microfilm is hidden.
+- **Moles win** if either of them escapes, if an innocent guest is arrested, or if they find the microfilm after arrest.
+
+## Adjusting things
+
+Edit `/opt/nightingale/config.json` on the Pi, then run `sudo systemctl restart nightingale`:
+- `interval_min_s` / `interval_max_s`: time between chimes (540–720 = 9–12 minutes)
+- `window_round_s`: how long the channel stays open after each chime
+- `lock_between_windows`: set to `false` to let phones show evidence at any time
+- `admin_pin`: the host page PIN
+
+## Trying it on a computer first
+
+You don't need the Pi to try the game. On any computer with Python 3:
+```
+python3 server.py --test
+```
+Then open six browser tabs: `http://localhost:8080/?p=1`, `?p=2` … `?p=6`. In test mode, you pick ALPHA or BRAVO on the sign-in screen, and the clock runs 20 times faster (about 30 seconds between chimes).
+
+## Troubleshooting
+
+- **A phone keeps leaving the network:** that phone isn't in Airplane Mode, or it switched back to your home Wi-Fi. Turn on Airplane Mode, turn Wi-Fi on, and tell it to stay connected without internet.
+- **A guest's page reset:** on the admin page, release their seat, then they sign in with the exact same name.
+- **No chime:** check that the speaker is on and plugged into the Pi's headphone jack, not HDMI. Try `sudo ./setup/party.sh chime`.
+- **The Pi restarts mid-game:** the game saves its state constantly, so after it boots everyone's page picks up where it left off.
