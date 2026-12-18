@@ -1,0 +1,28 @@
+#!/bin/bash
+# The Nightingale Affair: control command, installed as /usr/local/bin/nightingale
+INSTALLER="https://raw.githubusercontent.com/OgJAkFy8/urban-spork/main/install.sh"
+usage () {
+  cat <<EOF
+Usage: sudo nightingale COMMAND
+
+  on          party mode on: broadcast STATION_ALPHA (stays on after reboots)
+  off         party mode off: back to your home Wi-Fi
+  status      show the network profiles and the game server
+  chime       play the chime to test the speaker
+  restart     restart the game server
+  logs        show the game server's recent log
+  update      download and install the latest version (needs internet)
+  uninstall   remove the game from this Pi
+EOF
+}
+if [ "$EUID" -ne 0 ] && [ -n "$1" ] && [ "$1" != "help" ]; then
+  echo "Please run with sudo:  sudo nightingale $*"; exit 1
+fi
+case "$1" in
+  on|off|status|chime) exec /opt/nightingale/setup/party.sh "$1" ;;
+  restart) systemctl restart nightingale && echo "Game server restarted." ;;
+  logs) journalctl -u nightingale -n 50 --no-pager ;;
+  update) shift; curl -fsSL "$INSTALLER" | bash -s -- "$@" ;;
+  uninstall) exec /opt/nightingale/setup/uninstall.sh ;;
+  *) usage ;;
+esac

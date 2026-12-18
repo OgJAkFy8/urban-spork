@@ -32,14 +32,38 @@ Any Raspberry Pi OS from Bookworm onward works, because the setup relies on Netw
 
 ## Step 2: Install the game on the Pi 4
 
-Copy this whole `nightingale` folder to the Pi, for example with `scp -r nightingale <username>@<pi-name>.local:` from your computer. Then on the Pi:
+While the Pi is still on your home Wi-Fi, connect to it with SSH and run:
 
 ```
-cd nightingale
-sudo ./setup/install.sh
+curl -sSL https://raw.githubusercontent.com/OgJAkFy8/urban-spork/main/install.sh | sudo bash
 ```
 
-This installs the game, starts it automatically on every boot, and prepares the party network. It doesn't change your normal Wi-Fi yet.
+This downloads the game, installs it, starts it automatically on every boot, prepares the party network, and adds a `nightingale` command for everything else. It doesn't change your normal Wi-Fi unless you say yes when it asks about party mode.
+
+Outside the US, set your Wi-Fi country by adding it in front of `bash`:
+```
+curl -sSL https://raw.githubusercontent.com/OgJAkFy8/urban-spork/main/install.sh | sudo NG_COUNTRY=GB bash
+```
+
+**Prefer not to pipe a script into bash?** Download it, read it, then run it:
+```
+curl -sSLO https://raw.githubusercontent.com/OgJAkFy8/urban-spork/main/install.sh
+less install.sh
+sudo bash install.sh
+```
+
+**The `nightingale` command:**
+
+| Command | What it does |
+|---|---|
+| `sudo nightingale on` | Party mode on: broadcast STATION_ALPHA (stays on after reboots) |
+| `sudo nightingale off` | Party mode off: back to your home Wi-Fi |
+| `sudo nightingale status` | Show the network profiles and the game server |
+| `sudo nightingale chime` | Play the chime to test the speaker |
+| `sudo nightingale restart` | Restart the game server |
+| `sudo nightingale logs` | Show the game server's recent log |
+| `sudo nightingale update` | Install the latest version (needs internet, so use `off` first) |
+| `sudo nightingale uninstall` | Remove everything from the Pi |
 
 ## Step 3: Set up the GL.iNet router
 
@@ -64,13 +88,13 @@ These values must match the cards. If you ever change them, change `setup/settin
 
 On the Pi:
 ```
-sudo ./setup/party.sh on
+sudo nightingale on
 ```
 Your SSH session will freeze, because the Pi just stopped using your home Wi-Fi. That's expected. From now on, the Pi goes straight into party mode every time it boots.
 
 To get back in afterwards, join `STATION_ALPHA` from your computer and run `ssh <username>@10.10.1.1`.
 
-To return the Pi to normal: `sudo ./setup/party.sh off`.
+To return the Pi to normal: `sudo nightingale off`.
 
 ## Step 5: Rehearse (10 minutes, do it before the night)
 
@@ -78,7 +102,7 @@ To return the Pi to normal: `sudo ./setup/party.sh off`.
 2. Power on both and wait about a minute.
 3. Scan an **ALPHA** card with your phone. The sign-in page should say *tuned to STATION ALPHA*.
 4. Scan a **BRAVO** card. It should say *tuned to STATION BRAVO*.
-5. Test the speaker: from a laptop on STATION_ALPHA, `ssh` in and run `sudo ./setup/party.sh chime`.
+5. Test the speaker: from a laptop on STATION_ALPHA, `ssh` in and run `sudo nightingale chime`.
 
 If BRAVO says your phone isn't on a game network, check that the cable is in the router's WAN port, not its LAN port, and that the router's static IP is exactly `10.10.0.3`.
 
@@ -110,7 +134,7 @@ Before the real game, open `http://10.10.1.1/admin` (PIN `1963`) and press **Res
 
 ## Adjusting things
 
-Edit `/opt/nightingale/config.json` on the Pi, then run `sudo systemctl restart nightingale`:
+Edit `/opt/nightingale/config.json` on the Pi, then run `sudo nightingale restart`:
 - `interval_min_s` / `interval_max_s`: time between chimes (540–720 = 9–12 minutes)
 - `window_round_s`: how long the channel stays open after each chime
 - `lock_between_windows`: set to `false` to let phones show evidence at any time
@@ -128,5 +152,5 @@ Then open six browser tabs: `http://localhost:8080/?p=1`, `?p=2` … `?p=6`. In 
 
 - **A phone keeps leaving the network:** that phone isn't in Airplane Mode, or it switched back to your home Wi-Fi. Turn on Airplane Mode, turn Wi-Fi on, and tell it to stay connected without internet.
 - **A guest's page reset:** on the admin page, release their seat, then they sign in with the exact same name.
-- **No chime:** check that the speaker is on and plugged into the Pi's headphone jack, not HDMI. Try `sudo ./setup/party.sh chime`.
+- **No chime:** check that the speaker is on and plugged into the Pi's headphone jack, not HDMI. Try `sudo nightingale chime`.
 - **The Pi restarts mid-game:** the game saves its state constantly, so after it boots everyone's page picks up where it left off.

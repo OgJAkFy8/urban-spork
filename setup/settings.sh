@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034
 # Settings for the game network. Change these before running install.sh.
 # If you change a network name or password, the printed cards must be regenerated.
 COUNTRY="US"                       # two-letter Wi-Fi country code
